@@ -12,6 +12,7 @@ namespace RoadMishaps
         private const string HarmonyId = "com.roadmishaps.mod";
         private const float HoldBrake = 0.35f;
         private const float PassingSpeed = 2.5f;
+        private const float FleeSpeedFactor = 1.6f;
         private const string ChirpTemplate = "ChirpTemplate";
 
         private static readonly Type[] FrameStepArgs =
@@ -30,6 +31,15 @@ namespace RoadMishaps
         {
             typeof(ushort), typeof(Vehicle).MakeByRefType(), typeof(Vector3), typeof(Vector3)
         };
+
+        private static readonly Type[] SegmentPositionArgs =
+        {
+            typeof(ushort), typeof(Vehicle).MakeByRefType(), typeof(PathUnit.Position), typeof(PathUnit.Position), typeof(uint),
+            typeof(byte), typeof(PathUnit.Position), typeof(uint), typeof(byte), typeof(int), typeof(Vector3).MakeByRefType(),
+            typeof(Vector3).MakeByRefType(), typeof(float).MakeByRefType()
+        };
+
+        private static readonly Type[] TargetSpeedArgs = { typeof(ushort), typeof(Vehicle).MakeByRefType(), typeof(float), typeof(float) };
 
         private static readonly Type[] OuterStepArgs = { typeof(ushort), typeof(Vehicle).MakeByRefType(), typeof(Vector3) };
 
@@ -101,6 +111,9 @@ namespace RoadMishaps
 
             Patch(AccessTools.DeclaredMethod(typeof(CarAI), "CheckOtherVehicles"), "GhostPrefix", null);
             Patch(AccessTools.DeclaredMethod(typeof(CarAI), "CheckOtherVehicle"), "GiveWayPrefix", null);
+            Patch(AccessTools.DeclaredMethod(typeof(CarAI), "CalculateSegmentPosition", SegmentPositionArgs), "LightPassPrefix",
+                "LightPassPostfix");
+            Patch(AccessTools.DeclaredMethod(typeof(PassengerCarAI), "CalculateTargetSpeed", TargetSpeedArgs), null, "FleeSpeedPostfix");
             MethodInfo render = AccessTools.DeclaredMethod(typeof(Vehicle), "RenderInstance", RenderArgs);
             Patch(render, "RenderPrefix", null);
             PatchLast(render, "PinnedRenderPrefix");
@@ -216,6 +229,11 @@ namespace RoadMishaps
             {
                 SlowDown(ref vehicleData, ref frameData);
             }
+            Vector3 junction;
+            if (JunctionPriority.IsHeld(vehicleID, out junction))
+            {
+                StopBefore(ref vehicleData, ref frameData, junction, JunctionPriority.StopGap);
+            }
             if (PullOver.IsWaiting(vehicleID))
             {
                 PullOver.Brake(ref vehicleData, ref frameData);
@@ -228,12 +246,16 @@ namespace RoadMishaps
 
         private static void HoldBack(ushort vehicleID, ref Vehicle vehicleData, ref Vehicle.Frame frameData)
         {
-            Vehicle.Frame last = vehicleData.GetLastFrameData();
-            Vector3 toAccident = Vehicles.HoldPos[vehicleID] - last.m_position;
-            toAccident.y = 0f;
+            StopBefore(ref vehicleData, ref frameData, Vehicles.HoldPos[vehicleID], Vehicles.HoldGap[vehicleID]);
+        }
 
-            float room = Mathf.Max(toAccident.magnitude - Vehicles.HoldGap[vehicleID], 0f);
-            //Settings.Log("hold " + vehicleID + " room " + room);
+        private static void StopBefore(ref Vehicle vehicleData, ref Vehicle.Frame frameData, Vector3 target, float gap)
+        {
+            Vehicle.Frame last = vehicleData.GetLastFrameData();
+            Vector3 toTarget = target - last.m_position;
+            toTarget.y = 0f;
+
+            float room = Mathf.Max(toTarget.magnitude - gap, 0f);
             float allowed = Mathf.Sqrt(2f * HoldBrake * room);
             float speed = frameData.m_velocity.magnitude;
             if (speed <= allowed)
@@ -265,7 +287,12 @@ namespace RoadMishaps
 
         public static void StatusPostfix(ushort vehicleID, ref string __result)
         {
-            if (Vehicles.Responding[vehicleID])
+            string stop = TrafficStops.StatusOf(vehicleID);
+            if (stop != null)
+            {
+                __result = stop;
+            }
+            else if (Vehicles.Responding[vehicleID])
             {
                 __result = Lang.Get(Txt.StatusResponding);
             }
@@ -281,7 +308,7 @@ namespace RoadMishaps
 
         public static void CarPathPrefix(ushort vehicleID, ref Vector3 endPos, ref bool undergroundTarget)
         {
-            if (Vehicles.Responding[vehicleID])
+            if (Vehicles.HasGoal(vehicleID))
             {
                 endPos = Vehicles.RespondPos[vehicleID];
                 undergroundTarget |= Routing.IsUnderground(endPos);
@@ -290,27 +317,27 @@ namespace RoadMishaps
 
         public static bool KeepRespondingPrefix(ushort vehicleID, ref bool __result)
         {
-            return Skip(Vehicles.IsBusy(vehicleID), ref __result);
+            return Skip(Vehicles.IsGuided(vehicleID), ref __result);
         }
 
         public static bool BlockRecallPrefix(ushort vehicleID)
         {
-            return Vehicles.Retargeting || !Vehicles.IsBusy(vehicleID);
+            return Vehicles.Retargeting || !Vehicles.IsGuided(vehicleID);
         }
 
         public static bool BlockTransferPrefix(ushort vehicleID)
         {
-            return !Vehicles.IsBusy(vehicleID);
+            return !Vehicles.IsGuided(vehicleID);
         }
 
         public static bool BlockArrivalPrefix(ushort vehicleID, ref bool __result)
         {
-            return Skip(Vehicles.IsBusy(vehicleID), ref __result);
+            return Skip(Vehicles.IsGuided(vehicleID), ref __result);
         }
 
         public static bool BuildingTargetPrefix(ushort vehicleID, ref Vehicle vehicleData, ref int index)
         {
-            if (!Vehicles.Responding[vehicleID] || (vehicleData.m_flags & Vehicle.Flags.GoingBack) != 0)
+            if (!Vehicles.HasGoal(vehicleID) || (vehicleData.m_flags & Vehicle.Flags.GoingBack) != 0)
             {
                 return true;
             }
@@ -323,9 +350,35 @@ namespace RoadMishaps
             return false;
         }
 
+        // com Emergency2 o jogo deixa furar o sinal, entao liga so aqui e desliga no Postfix
+        public static void LightPassPrefix(ushort vehicleID, ref Vehicle vehicleData, out bool __state)
+        {
+            __state = (vehicleData.m_flags & Vehicle.Flags.Emergency2) == 0 && LightPass.Allowed(vehicleID);
+            if (__state)
+            {
+                vehicleData.m_flags |= Vehicle.Flags.Emergency2;
+            }
+        }
+
+        public static void LightPassPostfix(ref Vehicle vehicleData, bool __state)
+        {
+            if (__state)
+            {
+                vehicleData.m_flags &= ~Vehicle.Flags.Emergency2;
+            }
+        }
+
+        public static void FleeSpeedPostfix(ushort vehicleID, ref float __result)
+        {
+            if (TrafficStops.IsFleeing(vehicleID))
+            {
+                __result *= FleeSpeedFactor;
+            }
+        }
+
         public static bool GhostPrefix(ushort vehicleID)
         {
-            return !(Vehicles.Responding[vehicleID] && Settings.GhostMode.value);
+            return !(Vehicles.Responding[vehicleID] && (Settings.GhostMode.value || Vehicles.PassJunction[vehicleID]));
         }
 
         public static bool GiveWayPrefix(ushort vehicleID, ref Vehicle vehicleData, ushort otherID, ref Vehicle otherData,
@@ -337,10 +390,12 @@ namespace RoadMishaps
             }
             bool sceneOrQueue = (Vehicles.Held[otherID] && !PullOver.IsTracked(otherID) && !PullOver.TakesTurns) ||
                                 (Vehicles.Pinned[otherID] && !Vehicles.Responding[vehicleID]);
-            if (!sceneOrQueue && ((otherData.m_flags & Vehicle.Flags.Emergency2) != 0 || !PullOver.LetsThrough(vehicleID, otherID)))
+            if (!sceneOrQueue && (((otherData.m_flags & Vehicle.Flags.Emergency2) != 0 && !PullOver.YieldsToAccident(vehicleID, otherID)) ||
+                                  !PullOver.LetsThrough(vehicleID, otherID)))
             {
                 return true;
             }
+            // pula esse carro, senao a viatura freia atras dele
             __result = otherData.m_nextGridVehicle;
             return false;
         }
@@ -372,6 +427,7 @@ namespace RoadMishaps
                 return;
             }
 
+            // so o desenho sai pro lado, na simulacao o carro continua na faixa
             position += rotation * new Vector3(lateral, 0f, forward);
             if (leader == vehicle)
             {

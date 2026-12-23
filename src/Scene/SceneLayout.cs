@@ -19,8 +19,10 @@ namespace RoadMishaps
         private const float ShiftStep = 1.5f;
         private const float FootprintMargin = 0.3f;
         private const float NearRadius = 12f;
+        private const float ParkedSpeed = 2f;
+        // private const float StepsPerSecond = 3.75f;
         private const float EdgeInset = 1f;
-        private const float DefaultWidth = 2f;
+        // private const float DefaultWidth = 2f;
         private const float JunctionMargin = 5f;
         private const float Unlimited = 1000f;
         private const float JunctionOvershoot = 12f;
@@ -47,11 +49,12 @@ namespace RoadMishaps
             return true;
         }
 
+        // TODO: em curva ou ladeira as viaturas ainda ficam meio tortas
         public static Glide TemplateGlide(Accident acc, ushort id, ServiceKind kind)
         {
             int count = SceneTemplates.Count(acc.Shape, kind);
             float length = Length(id);
-            float width = Width(id);
+            float width = Vehicles.Width(id);
             int pastJunction = 0;
             int occupied = 0;
             int behind = 0;
@@ -164,7 +167,7 @@ namespace RoadMishaps
                 return false;
             }
 
-            Vector3 flat = Flat(travel);
+            Vector3 flat = Flat.Direction(travel, 0.0001f);
             if (flat == Vector3.zero)
             {
                 flat = acc.Forward;
@@ -180,17 +183,81 @@ namespace RoadMishaps
         {
             NetManager nm = Singleton<NetManager>.instance;
             NetSegment seg = nm.m_segments.m_buffer[acc.Segment];
-            NetInfo info = seg.Info;
-            if (acc.Segment == 0 || (seg.m_flags & NetSegment.Flags.Created) == 0 || info == null || info.m_lanes == null)
+            if (acc.Segment == 0 || (seg.m_flags & NetSegment.Flags.Created) == 0 || seg.Info == null || seg.Info.m_lanes == null)
             {
                 return p;
             }
 
+            Vector3 q;
+            float half;
+            float dist;
+            bool atEnd;
+            if (!NearestLane(acc.Segment, p, out q, out half, out dist, out atEnd))
+            {
+                return p;
+            }
+
+            if (atEnd)
+            {
+                NetNode[] nodes = nm.m_nodes.m_buffer;
+                ushort node = (nodes[seg.m_startNode].m_position - p).sqrMagnitude <= (nodes[seg.m_endNode].m_position - p).sqrMagnitude
+                    ? seg.m_startNode
+                    : seg.m_endNode;
+                if ((nodes[node].m_flags & NetNode.Flags.Junction) != 0 || !NearestAtNode(node, acc.Segment, p, out q, out half, out dist))
+                {
+                    return p;
+                }
+            }
+
+            if (dist <= half)
+            {
+                return p;
+            }
+            Vector3 toward = p - q;
+            toward.y = 0f;
+            return q + toward.normalized * Mathf.Max(half - EdgeInset, 0f);
+        }
+
+        private static bool NearestAtNode(ushort node, ushort except, Vector3 p, out Vector3 q, out float half, out float dist)
+        {
+            q = p;
+            half = 0f;
+            dist = float.MaxValue;
+            NetNode n = Singleton<NetManager>.instance.m_nodes.m_buffer[node];
+            for (int k = 0; k < 8; k++)
+            {
+                ushort other = n.GetSegment(k);
+                Vector3 oq;
+                float ohalf;
+                float odist;
+                bool atEnd;
+                if (other != 0 && other != except && NearestLane(other, p, out oq, out ohalf, out odist, out atEnd) && odist < dist)
+                {
+                    q = oq;
+                    half = ohalf;
+                    dist = odist;
+                }
+            }
+            return dist < float.MaxValue;
+        }
+
+        private static bool NearestLane(ushort segment, Vector3 p, out Vector3 q, out float half, out float dist, out bool atEnd)
+        {
+            q = p;
+            half = 0f;
+            dist = float.MaxValue;
+            atEnd = false;
+
+            NetManager nm = Singleton<NetManager>.instance;
+            NetSegment seg = nm.m_segments.m_buffer[segment];
+            NetInfo info = seg.Info;
+            if ((seg.m_flags & NetSegment.Flags.Created) == 0 || info == null || info.m_lanes == null)
+            {
+                return false;
+            }
+
             NetLane[] lanes = nm.m_lanes.m_buffer;
             uint laneId = seg.m_lanes;
-            float best = float.MaxValue;
-            float bestHalf = 0f;
-            Vector3 bestPos = p;
             for (int i = 0; i < info.m_lanes.Length && laneId != 0; i++, laneId = lanes[laneId].m_nextLane)
             {
                 NetInfo.Lane lane = info.m_lanes[i];
@@ -199,40 +266,33 @@ namespace RoadMishaps
                     continue;
                 }
 
-                Vector3 q;
+                Vector3 point;
                 float offset;
-                lanes[laneId].GetClosestPosition(p, out q, out offset);
+                lanes[laneId].GetClosestPosition(p, out point, out offset);
                 if (offset <= 0.001f || offset >= 0.999f)
                 {
-                    return p;
+                    atEnd = true;
                 }
-                Vector3 d = p - q;
+                Vector3 d = p - point;
                 d.y = 0f;
-                if (d.magnitude < best)
+                if (d.magnitude < dist)
                 {
-                    best = d.magnitude;
-                    bestHalf = lane.m_width * 0.5f;
-                    bestPos = q;
+                    dist = d.magnitude;
+                    half = lane.m_width * 0.5f;
+                    q = point;
                 }
             }
-
-            if (best == float.MaxValue || best <= bestHalf)
-            {
-                return p;
-            }
-            Vector3 toward = p - bestPos;
-            toward.y = 0f;
-            return bestPos + toward.normalized * Mathf.Max(bestHalf - EdgeInset, 0f);
+            return dist < float.MaxValue;
         }
 
         public static bool IsSpotFree(Accident acc, ushort id, Vector3 pos, Quaternion rot)
         {
-            return IsSpotClear(acc, id, new Footprint(pos, rot, Length(id), Width(id), FootprintMargin), pos);
+            return IsSpotClear(acc, id, new Footprint(pos, rot, Length(id), Vehicles.Width(id), FootprintMargin), pos);
         }
 
         public static void Reserve(Accident acc, ushort id, Vector3 pos, Quaternion rot)
         {
-            acc.Footprints.Add(new Footprint(pos, rot, Length(id), Width(id), FootprintMargin));
+            acc.Footprints.Add(new Footprint(pos, rot, Length(id), Vehicles.Width(id), FootprintMargin));
         }
 
         private static bool IsSpotClear(Accident acc, ushort id, Footprint print, Vector3 pos)
@@ -261,12 +321,35 @@ namespace RoadMishaps
                 {
                     continue;
                 }
-                if (print.Overlaps(new Footprint(at, facing, Length(i), Width(i), pinned ? FootprintMargin : 0f)))
+                if (print.Overlaps(new Footprint(at, facing, Length(i), Vehicles.Width(i), pinned ? FootprintMargin : 0f)))
                 {
                     return false;
                 }
             }
             return true;
+        }
+
+        public static bool IsTargetTaken(ushort id, Vector3 target, Quaternion rot)
+        {
+            Footprint print = new Footprint(target, rot, Length(id), Vehicles.Width(id), 0f);
+            Vehicle[] buf = Vehicles.Buffer;
+            Vehicles.Nearby(target, NearRadius, Near);
+            foreach (ushort i in Near)
+            {
+                if (i == id || Vehicles.Pinned[i] || !Vehicles.IsSpawned(buf, i) ||
+                    Vehicles.Speed(i) >= ParkedSpeed)
+                {
+                    continue;
+                }
+
+                Vector3 at = buf[i].GetLastFramePosition();
+                if (Mathf.Abs(at.y - target.y) <= MaxHeightGap &&
+                    print.Overlaps(new Footprint(at, buf[i].GetLastFrameData().m_rotation, Length(i), Vehicles.Width(i), 0f)))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static bool IsGliding(Accident acc, ushort id)
@@ -281,13 +364,13 @@ namespace RoadMishaps
             return false;
         }
 
-        private static float Width(ushort id)
-        {
-            VehicleInfo info = Vehicles.Buffer[id].Info;
-            return info != null && info.m_generatedInfo != null && info.m_generatedInfo.m_size.x > 0.5f
-                ? info.m_generatedInfo.m_size.x
-                : DefaultWidth;
-        }
+        // private static float Width(ushort id)
+        // {
+        //     VehicleInfo info = Vehicles.Buffer[id].Info;
+        //     return info != null && info.m_generatedInfo != null && info.m_generatedInfo.m_size.x > 0.5f
+        //         ? info.m_generatedInfo.m_size.x
+        //         : DefaultWidth;
+        // }
 
         public static bool CreepSlot(Accident acc, ushort id, out Vector3 pos, out Quaternion rot)
         {
@@ -334,7 +417,7 @@ namespace RoadMishaps
                 d = d.normalized * sign;
                 Vector3 toAccident = acc.Pos - p;
                 toAccident.y = 0f;
-                if (Vector3.Dot(toAccident, Flat(d)) < half + CreepBehind)
+                if (Vector3.Dot(toAccident, Flat.Direction(d, 0.0001f)) < half + CreepBehind)
                 {
                     break;
                 }
@@ -376,11 +459,11 @@ namespace RoadMishaps
             return true;
         }
 
-        private static Vector3 Flat(Vector3 v)
-        {
-            v.y = 0f;
-            return v.sqrMagnitude < 0.0001f ? Vector3.zero : v.normalized;
-        }
+        // private static Vector3 Flat(Vector3 v)
+        // {
+        //     v.y = 0f;
+        //     return v.sqrMagnitude < 0.0001f ? Vector3.zero : v.normalized;
+        // }
 
         public static bool LaneSlot(Accident acc, ushort id, float meters, float curbShift, out Vector3 pos, out Quaternion rot)
         {

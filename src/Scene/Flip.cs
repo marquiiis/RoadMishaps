@@ -32,6 +32,7 @@ namespace RoadMishaps
 
         public static Flip Create(ushort id, System.Random rnd)
         {
+            // 15% cai de teto, o resto tomba de lado
             bool roof = rnd.Next(100) < 15;
             float roll = roof ? 180f : (rnd.Next(2) == 0 ? 90f : -90f);
             Quaternion start = Vehicles.PinRot[id];
@@ -60,6 +61,7 @@ namespace RoadMishaps
 
             Vector3 p = basePos;
             p.y += lift * eased + Mathf.Sin(Mathf.PI * k) * Hop;
+            // quicadinha no final
             if (k > BounceStart)
             {
                 p.y += Mathf.Sin((k - BounceStart) / (1f - BounceStart) * Mathf.PI) * Bounce;

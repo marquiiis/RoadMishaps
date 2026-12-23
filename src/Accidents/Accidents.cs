@@ -12,7 +12,7 @@ namespace RoadMishaps
         private static readonly List<Accident> Active = new List<Accident>();
         private static readonly System.Random Rnd = new System.Random();
 
-        private const float FrameSeconds = 1f / 60f;
+        // private const float FrameSeconds = 1f / 60f;
         private const double DispatchDelay = 3.0;
         private const int CrashAmbulances = 2;
         private const double ForcedDispatchDelay = 1.0;
@@ -25,6 +25,7 @@ namespace RoadMishaps
         private const double QueueSeconds = 12.0;
         private const int MaxReplacements = 2;
 
+        // depois do prazo ainda espera 1 minuto pelo helicoptero
         private const double HeliGraceSeconds = 60.0;
         private const double HeliRetrySeconds = 5.0;
         private const double MaxExtraSeconds = 180.0;
@@ -36,7 +37,11 @@ namespace RoadMishaps
         private const float BypassRadius = 150f;
         private const double BypassAfter = 3.0;
         private const double BypassRetrySeconds = 1.0;
-        private const double RepathAfter = 20.0;        private const int MaxRepaths = 2;
+        private const double RepathAfter = 20.0;
+        private const int MaxRepaths = 2;
+        // 3 s preso no cruzamento e o socorro passa por dentro dos carros
+        private const double JunctionPassAfter = 3.0;
+        private const float JunctionPassMeters = 15f;
         private const float HoldInside = 6f;
         private const float HoldScanExtra = 60f;
         private const float SlowRadius = 60f;
@@ -58,7 +63,7 @@ namespace RoadMishaps
         private const float SkidMinMeters = 5f;
         private const float SkidMaxMeters = 12f;
         private const float SkidMaxDrift = 1.2f;
-        private const float StepsToMetersPerSecond = 3.75f;
+        // private const float StepsToMetersPerSecond = 3.75f;
         private const double BreakdownLingerSeconds = 25.0;
         private const float BreakdownPoliceBack = 6f;
         private const float ImpactPush = 1.2f;
@@ -77,7 +82,9 @@ namespace RoadMishaps
             Helicopters.Reset();
             Crew.Reset();
             PullOver.Reset();
-            //TrafficStops.Reset();
+            TrafficStops.Reset();
+            AccidentWarning.Reset();
+            TrafficPatrols.Reset();
             Smoke.Reset();
             RefreshIcons();
         }
@@ -178,7 +185,7 @@ namespace RoadMishaps
                 return false;
             }
 
-            float speed = Vehicles.Buffer[id].GetLastFrameVelocity().magnitude * StepsToMetersPerSecond;
+            float speed = Vehicles.Speed(id);
             float meters = Mathf.Clamp(speed * SkidSeconds * 0.5f, SkidMinMeters, SkidMaxMeters);
             float room = Routing.CurbRoom(acc.Segment, acc.BlockedLanes[0]);
             float drift = Mathf.Clamp(room - 1f, 0f, SkidMaxDrift);
@@ -253,7 +260,8 @@ namespace RoadMishaps
             Helicopters.Tick(dt);
             Crew.Tick(dt);
             PullOver.Step();
-            //TrafficStops.Step(dt); // parada policial desligada por enquanto
+            TrafficStops.Step(dt);
+            TrafficPatrols.Step(dt);
             if (Active.Count == 0)
             {
                 return;
@@ -616,7 +624,7 @@ namespace RoadMishaps
 
                 if (r.Bypass != null)
                 {
-                    r.Bypass.Step(FrameSeconds);
+                    r.Bypass.Step(Units.FrameSeconds);
                     if (r.Bypass.Done)
                     {
                         acc.Heading.RemoveAt(h);
@@ -638,6 +646,13 @@ namespace RoadMishaps
                     onAccidentRoad = true;
                 }
                 r.Stalled = buf[r.Id].GetLastFrameVelocity().sqrMagnitude < 1f ? r.Stalled + dt : 0.0;
+                bool passing = Routing.NearJunctionAhead(r.Id, JunctionPassMeters) &&
+                               (Vehicles.PassJunction[r.Id] || r.Stalled >= JunctionPassAfter);
+                if (passing && !Vehicles.PassJunction[r.Id])
+                {
+                    Settings.Log(r.Kind + " " + r.Id + " is stuck at a junction: passing through.");
+                }
+                Vehicles.PassJunction[r.Id] = passing;
 
                 if (acc.CorridorLane >= 0 && !r.InCorridor && Routing.UseLane(r.Id, acc.Segment, acc.CorridorLane) > 0)
                 {
@@ -652,6 +667,7 @@ namespace RoadMishaps
                     continue;
                 }
 
+                // parou na fila perto do acidente: conta como chegou
                 if (approaching && dist <= QueueRadius && r.Stalled >= QueueSeconds)
                 {
                     acc.Heading.RemoveAt(h);
@@ -659,6 +675,7 @@ namespace RoadMishaps
                     continue;
                 }
 
+                // travou longe do acidente: pede outra rota
                 if (dist > BypassRadius && r.Stalled >= RepathAfter && r.Repaths < MaxRepaths &&
                     buf[r.Id].m_targetBuilding != 0)
                 {
@@ -727,17 +744,17 @@ namespace RoadMishaps
             if (glide != null)
             {
                 SceneLayout.Reserve(acc, r.Id, pos, rot);
-                Settings.Log(r.Kind + " " + r.Id + " moved up its lane to " + (int)FlatDistance(pos, acc.Pos) + " m from the accident.");
+                Settings.Log(r.Kind + " " + r.Id + " moved up its lane to " + (int)Flat.Distance(pos, acc.Pos) + " m from the accident.");
             }
             return glide;
         }
 
-        private static float FlatDistance(Vector3 a, Vector3 b)
-        {
-            Vector3 d = a - b;
-            d.y = 0f;
-            return d.magnitude;
-        }
+        // private static float FlatDistance(Vector3 a, Vector3 b)
+        // {
+        //     Vector3 d = a - b;
+        //     d.y = 0f;
+        //     return d.magnitude;
+        // }
 
         private static Glide Route(ushort id, Vector3 pos, Quaternion rot)
         {
@@ -831,6 +848,7 @@ namespace RoadMishaps
             }
 
             bool late = acc.Elapsed >= Deadline;
+            // helicoptero so no lugar da ambulancia, e nao pousa em tunel nem ponte
             bool needHeli = acc.Required.Contains(ServiceKind.Ambulance) && !acc.Arrived.Contains(ServiceKind.Ambulance) &&
                             (late || acc.AmbulanceMissing) && !Routing.IsUnderground(acc.Pos) &&
                             !Routing.IsElevated(acc.Pos);
@@ -939,17 +957,25 @@ namespace RoadMishaps
                 {
                     continue;
                 }
-                glide.Step(FrameSeconds);
+                if (SceneLayout.IsTargetTaken(glide.Id, glide.Target, glide.TargetRot))
+                {
+                    glide.Stop();
+                    Settings.Log(glide.Kind + " " + glide.Id + " stopped short: another vehicle is in its spot.");
+                }
+                else
+                {
+                    glide.Step(Units.FrameSeconds);
+                }
                 if (glide.Done)
                 {
                     Crew.Deploy(acc, glide.Id, glide.Kind);
                 }
             }
             acc.Glides.RemoveAll(g => g.Done || !Vehicles.Pinned[g.Id]);
-            acc.Flips.RemoveAll(f => !f.Step(FrameSeconds));
-            acc.Impacts.RemoveAll(s => !s.Step(FrameSeconds));
+            acc.Flips.RemoveAll(f => !f.Step(Units.FrameSeconds));
+            acc.Impacts.RemoveAll(s => !s.Step(Units.FrameSeconds));
 
-            if (acc.Skid != null && (!Vehicles.Pinned[acc.A] || !acc.Skid.Step(FrameSeconds)))
+            if (acc.Skid != null && (!Vehicles.Pinned[acc.A] || !acc.Skid.Step(Units.FrameSeconds)))
             {
                 bool pinned = Vehicles.Pinned[acc.A];
                 acc.Skid = null;
@@ -1021,9 +1047,10 @@ namespace RoadMishaps
         private static void StopResponding(ushort id)
         {
             Vehicles.Responding[id] = false;
+            Vehicles.PassJunction[id] = false;
         }
 
-        private static void SendHome(ushort id)
+        public static void SendHome(ushort id)
         {
             StopResponding(id);
             Vehicles.Unpin(id);
@@ -1044,9 +1071,14 @@ namespace RoadMishaps
                 IconMarks.Clear();
                 foreach (Accident a in Active)
                 {
-                    IconMarks.Add(new AccidentMark { Id = a.Id, Pos = a.Pos, Level = a.Level, Incoming = a.Incoming() });
+                    IconMarks.Add(new AccidentMark
+                    {
+                        Id = a.Id, Pos = a.Pos, Level = a.Level, Incoming = a.Incoming(), Follow = a.A, Segment = a.Segment,
+                        Heading = a.Heading.Count, OnScene = a.OnScene.Count
+                    });
                 }
-                //TrafficStops.AddMarks(IconMarks);
+                TrafficStops.AddMarks(IconMarks);
+                AccidentWarning.AddMark(IconMarks);
             }
         }
     }

@@ -127,7 +127,7 @@ namespace RoadMishaps
                 Vehicles.Siren(f.Id);
                 f.Airborne += dt;
                 Vector3 pos = vs[f.Id].GetLastFramePosition();
-                bool near = FlatDistance(pos, f.Landing) <= ArriveRadius;
+                bool near = Flat.Distance(pos, f.Landing) <= ArriveRadius;
                 bool still = vs[f.Id].GetLastFrameVelocity().sqrMagnitude < 1f;
                 f.Still = near && still ? f.Still + dt : 0.0;
 
@@ -162,12 +162,12 @@ namespace RoadMishaps
             }
         }
 
-        private static float FlatDistance(Vector3 a, Vector3 b)
-        {
-            Vector3 d = a - b;
-            d.y = 0f;
-            return d.magnitude;
-        }
+        // private static float FlatDistance(Vector3 a, Vector3 b)
+        // {
+        //     Vector3 d = a - b;
+        //     d.y = 0f;
+        //     return d.magnitude;
+        // }
 
         private static ushort FindDepot(Vector3 pos)
         {

@@ -42,6 +42,7 @@ namespace RoadMishaps
             versionReported = false;
             ForceNow = false;
             Swerves.Reset();
+            // CameraWatch.Reset();
         }
 
         public override void OnReleased()
@@ -55,6 +56,7 @@ namespace RoadMishaps
         public override void OnUpdate(float realTimeDelta, float simulationTimeDelta)
         {
             ModUI.Update();
+            // CameraWatch.Update(realTimeDelta);
         }
 
         public override void OnBeforeSimulationFrame()
@@ -75,12 +77,18 @@ namespace RoadMishaps
             }
 
             Accidents.Tick(dt);
-
+            AccidentWarning.Step(dt);
 
             if (!Settings.ModEnabled.value)
             {
                 ForceNow = false;
                 Swerves.Open = false;
+                return;
+            }
+
+            if (AccidentWarning.Pending)
+            {
+                ForceNow = false;
                 return;
             }
 
@@ -127,6 +135,12 @@ namespace RoadMishaps
             }
 
             Settings.Log("Accident (" + reason + "): density " + density + ", rain " + rain.ToString("0.00"));
+            if (Settings.WarnSeconds.value > 0)
+            {
+                AccidentWarning.Start(vehicle, forced, reason == RainReason, Settings.WarnSeconds.value);
+                MarkCreated();
+                return;
+            }
             if (reason == RainReason)
             {
                 Accidents.CreateCollision(vehicle);
@@ -161,6 +175,7 @@ namespace RoadMishaps
 
             double interval = Math.Max(Settings.MinIntervalSeconds, Settings.IntervalSeconds.value);
             progress += elapsed * Candidates.RainMultiplier(rain);
+            // progress += elapsed * Candidates.RainMultiplier(rain) * (CameraWatch.Focused ? CameraWatch.Multiplier : 1.0);
 
             if (heavyRainPending)
             {
@@ -195,6 +210,7 @@ namespace RoadMishaps
                     vehicle = v;
                     density = d;
                 }
+                // melhor um carro com outro perto, ai da batida de dois
                 if (Candidates.FindPartner(v) != 0)
                 {
                     vehicle = v;
@@ -205,6 +221,7 @@ namespace RoadMishaps
             return vehicle != 0;
         }
 
+        // 15% pra mais ou pra menos, pra nao ter hora marcada
         private double NewJitter()
         {
             return 0.85 + 0.30 * rnd.NextDouble();

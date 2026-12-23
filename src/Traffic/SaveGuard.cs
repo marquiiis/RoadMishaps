@@ -9,6 +9,7 @@ namespace RoadMishaps
         private static readonly List<ushort> Ids = new List<ushort>();
         private static readonly List<Vehicle.Flags> Flags = new List<Vehicle.Flags>();
 
+        // tira as flags do mod so na hora de salvar, o AfterSave devolve
         public static void BeforeSave()
         {
             Ids.Clear();

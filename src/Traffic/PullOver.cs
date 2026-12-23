@@ -26,8 +26,9 @@ namespace RoadMishaps
             public bool Stops;
         }
 
-        private const float StepsToMetersPerSecond = 3.75f;
-        private const float FrameSeconds = 1f / 60f;
+        // private const float StepsToMetersPerSecond = 3.75f;
+        // private const float FrameSeconds = 1f / 60f;
+        // ate onde a viatura olha pra frente e pros lados
         private const float LeadSeconds = 2.5f;
         private const float MinReach = 45f;
         private const float MaxReach = 140f;
@@ -36,19 +37,22 @@ namespace RoadMishaps
         private const float NeighbourReach = 8f;
         private const float MaxHeight = 4f;
         private const float SameLane = 1.8f;
+        // quanto cada carro sai pro lado, em metros
         private const float LaneShift = 2.1f;
         private const float NeighbourShift = 0.9f;
         private const float ResponderLean = 1.2f;
         private const float LeanTrigger = 30f;
         private const float OncomingReach = 5f;
+        // distancia em que o carro comeca a sair
         private const float YieldSeconds = 4f;
         private const float MinYield = 35f;
         private const float MaxYield = 90f;
         private const float PassMargin = 0.15f;
-        private const float DefaultWidth = 2f;
+        // private const float DefaultWidth = 2f;
         private const float SettleTolerance = 0.1f;
         private const float StillSpeed = 1.5f;
         private const float MaxDelayFrames = 45f;
+        // 10 segundos, pra fila nao ficar presa se a viatura parar
         private const uint MaxWaitFrames = 600;
         private const float PaceSmoothing = 0.08f;
         private const float JunctionClear = 10f;
@@ -57,18 +61,23 @@ namespace RoadMishaps
         private const uint RefreshFrames = 16;
         private const float StopBrake = 0.25f;
         private const uint ReportFrames = 300;
+        // volante: vira aos poucos, nao desliza de lado
         private const float WheelBase = 3f;
         private const float MaxSteer = 0.7f;
         private const float SteerRate = 1f;
         private const float MaxYaw = 0.5f;
         private const float MaxSideSpeed = 1.2f;
         private const float HeadingGain = 0.6f;
+        // carro parado anda um pouco pra conseguir virar
         private const float CreepSpeed = 2f;
         private const float CreepAccel = 2f;
         private const float MaxCreep = 5f;
         private const float BleedFactor = 0.25f;
+        // anda uns metros antes de voltar pra faixa
         private const float MinReturnTravel = 1f;
         private const float MaxReturnTravel = 6f;
+        // 3 segundos parada
+        private const uint StuckFrames = 180;
         private const float Settled = 0.03f;
         private const float SettledYaw = 0.005f;
 
@@ -76,6 +85,8 @@ namespace RoadMishaps
         private static readonly bool[] Tracked = new bool[Vehicles.MaxIds];
         private static readonly bool[] Listed = new bool[Vehicles.MaxIds];
         private static readonly uint[] LastReport = new uint[Vehicles.MaxIds];
+        private static readonly uint[] StuckSince = new uint[Vehicles.MaxIds];
+        private static readonly uint[] LastScan = new uint[Vehicles.MaxIds];
         private static readonly List<ushort> TrackedIds = new List<ushort>();
         private static readonly List<ushort> Responders = new List<ushort>();
         private static readonly List<ushort> Near = new List<ushort>();
@@ -92,6 +103,8 @@ namespace RoadMishaps
             }
             TrackedIds.Clear();
             Responders.Clear();
+            JunctionPriority.Reset();
+            LightPass.Reset();
         }
 
         public static void Step()
@@ -110,6 +123,7 @@ namespace RoadMishaps
             if (frame % RefreshFrames == 0)
             {
                 FindResponders();
+                JunctionPriority.Update(Responders, frame);
             }
 
             int group = (int)(frame % ScanGroups);
@@ -172,7 +186,7 @@ namespace RoadMishaps
             }
             Shift shift = Shifts[id];
             return Mathf.Abs(shift.Target - shift.Lateral) < SettleTolerance ||
-                   (shift.Ahead >= MaxCreep - 0.05f && Speed(id) < StillSpeed);
+                   (shift.Ahead >= MaxCreep - 0.05f && Vehicles.Speed(id) < StillSpeed);
         }
 
         public static bool LetsThrough(ushort responder, ushort id)
@@ -186,10 +200,10 @@ namespace RoadMishaps
 
             Shift shift = Shifts[leader];
             float lean = Tracked[responder] ? Shifts[responder].Lateral : 0f;
-            float needed = (Width(buf[leader].Info) + Width(buf[responder].Info)) * 0.5f + PassMargin;
+            float needed = (Vehicles.Width(leader) + Vehicles.Width(responder)) * 0.5f + PassMargin;
             bool room = Mathf.Abs(shift.Lateral - lean) >= needed;
             bool settled = Mathf.Abs(shift.Target - shift.Lateral) < SettleTolerance;
-            bool stuck = shift.Ahead >= MaxCreep - 0.05f && Speed(leader) < StillSpeed;
+            bool stuck = shift.Ahead >= MaxCreep - 0.05f && Vehicles.Speed(leader) < StillSpeed;
             return room || settled || stuck;
         }
 
@@ -203,12 +217,12 @@ namespace RoadMishaps
             get { return active && Settings.PullOverOneByOne.value; }
         }
 
-        private static float Width(VehicleInfo info)
-        {
-            return info != null && info.m_generatedInfo != null && info.m_generatedInfo.m_size.x > 0.5f
-                ? info.m_generatedInfo.m_size.x
-                : DefaultWidth;
-        }
+        // private static float Width(VehicleInfo info)
+        // {
+        //     return info != null && info.m_generatedInfo != null && info.m_generatedInfo.m_size.x > 0.5f
+        //         ? info.m_generatedInfo.m_size.x
+        //         : DefaultWidth;
+        // }
 
         public static bool TryGetPose(ushort id, out float lateral, out float forward, out float yaw)
         {
@@ -246,7 +260,7 @@ namespace RoadMishaps
                 return;
             }
 
-            shift.Pace = Mathf.Lerp(shift.Pace, Speed(id), PaceSmoothing);
+            shift.Pace = Mathf.Lerp(shift.Pace, Vehicles.Speed(id), PaceSmoothing);
             float speed = shift.Pace;
             float error = shift.Target - shift.Lateral;
             bool needsRoom = !shift.Returning && Mathf.Abs(error) > Settled;
@@ -255,9 +269,9 @@ namespace RoadMishaps
             float creepGoal = needsRoom && shift.Creeps && speed < CreepSpeed && !Routing.NearJunctionAhead(id, JunctionClear)
                 ? Mathf.Min(Mathf.Max(0f, CreepSpeed * Vary(id, 4, 0.25f) - speed), creepRoom)
                 : 0f;
-            shift.Creep = Mathf.MoveTowards(shift.Creep, creepGoal, CreepAccel * FrameSeconds);
-            float creep = Mathf.Clamp(shift.Creep * FrameSeconds, 0f, Mathf.Max(0f, MaxCreep - shift.Ahead));
-            float real = speed * FrameSeconds;
+            shift.Creep = Mathf.MoveTowards(shift.Creep, creepGoal, CreepAccel * Units.FrameSeconds);
+            float creep = Mathf.Clamp(shift.Creep * Units.FrameSeconds, 0f, Mathf.Max(0f, MaxCreep - shift.Ahead));
+            float real = speed * Units.FrameSeconds;
             shift.Ahead += creep;
             if (!needsRoom)
             {
@@ -265,19 +279,19 @@ namespace RoadMishaps
             }
 
             float travel = real + creep;
-            float pace = travel / FrameSeconds;
+            float pace = travel / Units.FrameSeconds;
             float sideSpeed = MaxSideSpeed * Vary(id, 5, 0.2f);
             float maxHeading = pace > sideSpeed ? Mathf.Min(MaxYaw, Mathf.Asin(sideSpeed / pace)) : MaxYaw;
             float wanted = Mathf.Clamp(error * HeadingGain, -maxHeading, maxHeading);
-            float turn = Mathf.Min(travel / WheelBase * Mathf.Tan(MaxSteer), SteerRate * FrameSeconds);
+            float turn = Mathf.Min(travel / WheelBase * Mathf.Tan(MaxSteer), SteerRate * Units.FrameSeconds);
             shift.Yaw = Mathf.MoveTowards(shift.Yaw, wanted, turn);
             shift.Lateral += travel * Mathf.Sin(shift.Yaw);
         }
 
-        private static float Speed(ushort id)
-        {
-            return Vehicles.Buffer[id].GetLastFrameVelocity().magnitude * StepsToMetersPerSecond;
-        }
+        // private static float Speed(ushort id)
+        // {
+        //     return Vehicles.Buffer[id].GetLastFrameVelocity().magnitude * StepsToMetersPerSecond;
+        // }
 
         private static void FindResponders()
         {
@@ -311,12 +325,14 @@ namespace RoadMishaps
             forward.Normalize();
 
             Quaternion toLocal = Quaternion.Inverse(Quaternion.LookRotation(forward));
-            float speed = data.m_velocity.magnitude * StepsToMetersPerSecond;
+            float speed = data.m_velocity.magnitude * Units.StepsPerSecond;
             float reach = Mathf.Clamp(speed * LeadSeconds, MinReach, MaxReach);
             float yieldReach = Mathf.Clamp(speed * YieldSeconds, MinYield, MaxYield);
+            bool stuck = IsStuck(responder, speed, frame);
             Vector3 center = data.m_position + forward * ((reach - RearReach) * 0.5f);
             Vehicles.Nearby(center, (reach + RearReach) * 0.5f + SideReach, Near);
 
+            // se a faixa da viatura ta livre, os carros do lado nem se mexem
             bool laneTaken = false;
             foreach (ushort id in Near)
             {
@@ -332,6 +348,7 @@ namespace RoadMishaps
 
             bool oneByOne = Settings.PullOverOneByOne.value;
             ushort next = 0;
+            // um por vez: so o carro mais perto
             if (oneByOne)
             {
                 float nearest = yieldReach;
@@ -368,6 +385,10 @@ namespace RoadMishaps
 
                 inReach++;
                 bool sameLane = !opposing && InRespondersLane(responder, id, local);
+                if (stuck && sameLane && local.z >= 0f && Vehicles.Speed(id) < StillSpeed && Routing.NearJunctionAhead(id, JunctionClear))
+                {
+                    LightPass.Allow(id, frame);
+                }
                 bool oncoming = opposing && local.x * responderOutward < 0f && Mathf.Abs(local.x) < OncomingReach;
                 bool neighbour = !opposing && !sameLane && local.x * responderOutward > 0f &&
                                  Mathf.Abs(local.x) < NeighbourReach;
@@ -432,6 +453,16 @@ namespace RoadMishaps
             }
         }
 
+        private static bool IsStuck(ushort responder, float speed, uint frame)
+        {
+            if (speed >= StillSpeed || frame - LastScan[responder] > RefreshFrames * 2)
+            {
+                StuckSince[responder] = frame;
+            }
+            LastScan[responder] = frame;
+            return frame - StuckSince[responder] >= StuckFrames;
+        }
+
         private static void Report(ushort responder, float speed, int near, int inReach, int inLane, int moving, ushort sample)
         {
             string text = "Pull-over: responder " + responder + " at " + speed.ToString("0.0") + " m/s sees " + near +
@@ -447,7 +478,7 @@ namespace RoadMishaps
                     : "no path";
                 text += " Car " + sample + " (" + lane + "): tracked " + Tracked[sample] + ", target " + s.Target.ToString("0.00") +
                         ", lateral " + s.Lateral.ToString("0.00") + ", ahead " + s.Ahead.ToString("0.00") + ", speed " +
-                        Speed(sample).ToString("0.0") + ".";
+                        Vehicles.Speed(sample).ToString("0.0") + ".";
             }
             Settings.Log(text);
         }
@@ -464,7 +495,7 @@ namespace RoadMishaps
         {
             local = Vector3.zero;
             opposing = false;
-            if (id == responder || !CanYield(buf, id, forward, out opposing))
+            if (id == responder || !CanYield(buf, responder, id, forward, out opposing))
             {
                 return false;
             }
@@ -474,11 +505,16 @@ namespace RoadMishaps
                    local.z <= reach;
         }
 
-        private static bool CanYield(Vehicle[] buf, ushort id, Vector3 forward, out bool opposing)
+        public static bool YieldsToAccident(ushort responder, ushort id)
+        {
+            return active && Settings.AccidentPriority.value && Vehicles.Responding[responder] && !Vehicles.Responding[id];
+        }
+
+        private static bool CanYield(Vehicle[] buf, ushort responder, ushort id, Vector3 forward, out bool opposing)
         {
             opposing = false;
             if (!Vehicles.IsSpawned(buf, id) || buf[id].m_leadingVehicle != 0 || Vehicles.IsBusy(id) ||
-                (buf[id].m_flags & Vehicle.Flags.Emergency2) != 0)
+                ((buf[id].m_flags & Vehicle.Flags.Emergency2) != 0 && !YieldsToAccident(responder, id)))
             {
                 return false;
             }
@@ -522,7 +558,7 @@ namespace RoadMishaps
 
             if (!Tracked[id])
             {
-                shift = new Shift { Start = frame + (uint)(Unit(id, 1) * MaxDelayFrames), Creeps = creeps, Pace = Speed(id) };
+                shift = new Shift { Start = frame + (uint)(Unit(id, 1) * MaxDelayFrames), Creeps = creeps, Pace = Vehicles.Speed(id) };
                 Tracked[id] = true;
                 if (!Listed[id])
                 {
@@ -560,7 +596,7 @@ namespace RoadMishaps
 
                 if (!shift.Returning)
                 {
-                    shift.ReturnAfter -= Speed(id) * FrameSeconds;
+                    shift.ReturnAfter -= Vehicles.Speed(id) * Units.FrameSeconds;
                     if (shift.ReturnAfter > 0f)
                     {
                         continue;
@@ -589,6 +625,7 @@ namespace RoadMishaps
             return 1f + (Unit(id, channel) * 2f - 1f) * amount;
         }
 
+        // numero "aleatorio" fixo: o mesmo carro sempre da o mesmo valor
         private static float Unit(ushort id, int channel)
         {
             uint h = id * 2654435761u ^ (uint)channel * 40503u;

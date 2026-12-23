@@ -18,6 +18,7 @@ namespace RoadMishaps
         public static readonly SavedInt BreakdownChance = new SavedInt("breakdownChance", FileName, 30, true);
         public static readonly SavedInt CrashChance = new SavedInt("crashChance", FileName, 40, true);
         public static readonly SavedInt SeriousChance = new SavedInt("seriousChance", FileName, 30, true);
+        public static readonly SavedInt WarnSeconds = new SavedInt("warnSeconds", FileName, 0, true);
         public static readonly SavedInt PoliceCars = new SavedInt("policeCars", FileName, 2, true);
         public static readonly SavedInt Ambulances = new SavedInt("ambulances", FileName, 1, true);
         public static readonly SavedInt FireTrucks = new SavedInt("fireTrucks", FileName, 1, true);
@@ -41,9 +42,12 @@ namespace RoadMishaps
 
         public static readonly SavedBool GiveWay = new SavedBool("giveWayBeta", FileName, false, true);
         public static readonly SavedBool PullOverOneByOne = new SavedBool("pullOverOneByOne", FileName, false, true);
-        public static readonly bool PoliceStopsAvailable = false; // TODO: ligar quando a parada policial estiver pronta
+        public static readonly SavedBool AccidentPriority = new SavedBool("accidentPriority", FileName, false, true);
         public static readonly SavedBool PoliceStops = new SavedBool("policeStopsBeta", FileName, false, true);
         public static readonly SavedInt PoliceStopChance = new SavedInt("policeStopChance", FileName, 50, true);
+        public static readonly SavedInt PoliceStopFollowSeconds = new SavedInt("policeStopFollowSeconds", FileName, 5, true);
+        public static readonly SavedInt PoliceStopWaitSeconds = new SavedInt("policeStopWaitSeconds", FileName, 3, true);
+        public static readonly SavedInt PoliceChaseChance = new SavedInt("policeChaseChance", FileName, 10, true);
         public static readonly SavedBool DebugLog = new SavedBool("debugLog", FileName, true, true);
 
         public static void EnsureFile()
@@ -56,7 +60,7 @@ namespace RoadMishaps
 
         public static void Log(string msg)
         {
-            if (DebugLog.value == true)
+            if (DebugLog.value)
             {
                 UnityEngine.Debug.Log("[RoadMishaps] " + msg);
             }

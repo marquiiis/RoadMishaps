@@ -45,6 +45,33 @@ namespace RoadMishaps
             return best;
         }
 
+        public static int Count(bool trafficOnly)
+        {
+            BuildingManager bm = Singleton<BuildingManager>.instance;
+            Building[] bs = bm.m_buildings.m_buffer;
+            Vehicle[] vs = Vehicles.Buffer;
+            FastList<ushort> list = bm.GetServiceBuildings(ItemClass.Service.PoliceDepartment);
+            int count = 0;
+            for (int n = 0; n < list.m_size; n++)
+            {
+                ushort station = list.m_buffer[n];
+                if (station == 0 || (trafficOnly && !TrafficStations.Contains(station)))
+                {
+                    continue;
+                }
+
+                int guard = 0;
+                for (ushort v = bs[station].m_ownVehicles; v != 0 && guard++ < 1000; v = vs[v].m_nextOwnVehicle)
+                {
+                    if (IsOnPatrol(v, ref vs[v]))
+                    {
+                        count++;
+                    }
+                }
+            }
+            return count;
+        }
+
         private static bool IsOnPatrol(ushort id, ref Vehicle v)
         {
             return (v.m_flags & Required) == Required && (v.m_flags & Unavailable) == 0 &&

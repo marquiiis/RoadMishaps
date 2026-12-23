@@ -7,7 +7,7 @@
     <RootNamespace>RoadMishaps</RootNamespace>
     <Deterministic>true</Deterministic>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
     <NoWarn>$(NoWarn);NU1605</NoWarn>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
 
@@ -26,6 +26,7 @@
     <Reference Include="ColossalManaged"><HintPath>$(ManagedDir)\ColossalManaged.dll</HintPath><Private>False</Private></Reference>
     <Reference Include="ICities"><HintPath>$(ManagedDir)\ICities.dll</HintPath><Private>False</Private></Reference>
     <Reference Include="UnityEngine"><HintPath>$(ManagedDir)\UnityEngine.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="UnifiedUILib"><HintPath>lib\UnifiedUILib.dll</HintPath><Private>True</Private></Reference>
   </ItemGroup>
 
   <ItemGroup>
@@ -38,6 +39,7 @@
     <ItemGroup>
       <ModFiles Include="$(OutputPath)RoadMishaps.dll" />
       <ModFiles Include="$(OutputPath)CitiesHarmony.API.dll" />
+      <ModFiles Include="$(OutputPath)UnifiedUILib.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(ModFiles)" DestinationFolder="$(ModsDir)" />
     <Message Importance="high" Text="Mod deployed to $(ModsDir)" />

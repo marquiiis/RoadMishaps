@@ -9,6 +9,8 @@ namespace RoadMishaps
     {
         public const int MaxIds = 65536;
 
+        private const float DefaultWidth = 2f;
+
         public static readonly bool[] Pinned = new bool[MaxIds];
         public static readonly Vector3[] PinPos = new Vector3[MaxIds];
         public static readonly Quaternion[] PinRot = new Quaternion[MaxIds];
@@ -21,6 +23,8 @@ namespace RoadMishaps
         public static readonly bool[] Slowed = new bool[MaxIds];
 
         public static readonly bool[] Responding = new bool[MaxIds];
+        public static readonly bool[] PassJunction = new bool[MaxIds];
+        public static readonly bool[] Patrolling = new bool[MaxIds];
         public static readonly byte[] Emergency = new byte[MaxIds];
         public static readonly bool[] Smoking = new bool[MaxIds];
         public static readonly bool[] Hazard = new bool[MaxIds];
@@ -41,6 +45,8 @@ namespace RoadMishaps
         {
             Array.Clear(Pinned, 0, MaxIds);
             Array.Clear(Responding, 0, MaxIds);
+            Array.Clear(PassJunction, 0, MaxIds);
+            Array.Clear(Patrolling, 0, MaxIds);
             Array.Clear(Held, 0, MaxIds);
             Array.Clear(Slowed, 0, MaxIds);
             Array.Clear(Emergency, 0, MaxIds);
@@ -95,6 +101,8 @@ namespace RoadMishaps
             Held[id] = false;
             Slowed[id] = false;
             Responding[id] = false;
+            PassJunction[id] = false;
+            Patrolling[id] = false;
             Emergency[id] = 0;
             Smoking[id] = false;
             Hazard[id] = false;
@@ -103,6 +111,16 @@ namespace RoadMishaps
         public static bool IsBusy(ushort id)
         {
             return Pinned[id] || Responding[id];
+        }
+
+        public static bool IsGuided(ushort id)
+        {
+            return Pinned[id] || Responding[id] || Patrolling[id];
+        }
+
+        public static bool HasGoal(ushort id)
+        {
+            return Responding[id] || Patrolling[id];
         }
 
         public static void Pin(ushort id, float extraYaw)
@@ -146,6 +164,19 @@ namespace RoadMishaps
             return buf[id].m_leadingVehicle == 0 && buf[id].m_trailingVehicle == 0;
         }
 
+        public static float Speed(ushort id)
+        {
+            return Buffer[id].GetLastFrameVelocity().magnitude * Units.StepsPerSecond;
+        }
+
+        public static float Width(ushort id)
+        {
+            VehicleInfo info = Buffer[id].Info;
+            return info != null && info.m_generatedInfo != null && info.m_generatedInfo.m_size.x > 0.5f
+                ? info.m_generatedInfo.m_size.x
+                : DefaultWidth;
+        }
+
         public static bool IsAlive(ushort id)
         {
             return id != 0 && (Buffer[id].m_flags & Vehicle.Flags.Created) != 0;
@@ -168,6 +199,7 @@ namespace RoadMishaps
                                     info.m_vehicleAI is PoliceCarAI || info.m_vehicleAI is MaintenanceTruckAI);
         }
 
+        // usa a grade do jogo, bem mais leve que olhar todos os veiculos
         public static void Nearby(Vector3 center, float radius, List<ushort> result)
         {
             result.Clear();

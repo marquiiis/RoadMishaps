@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.2.1
+
+New:
+
+- Police traffic stops are back (beta, off by default). A police car follows a car, pulls it over and the officer
+  walks to the driver
+- Some drivers run. Two more police cars come to help, but if they can't stop the car in 60 seconds it gets away
+- With traffic stops on, traffic police stations keep up to 5 cars on patrol
+- Warning before an accident (off by default): a yellow icon shows the car that is about to crash. Click it to watch
+- New mod window, with a list of what's happening in the city. Click a line to go there
+- New look for the options, and the guide now opens inside the game
+- Works with UnifiedUI
+- Paramedics bring a stretcher
+
+Pull-over (beta):
+
+- Emergency vehicles have priority at junctions and roundabouts
+- Cars stopped at a red light can cross it if an emergency vehicle is stuck behind them. With TM:PE it depends on its
+  rules
+- New option: vehicles going to an accident have priority over other emergency calls
+
+Fixed:
+
+- Emergency vehicles parking on top of other cars, or on the grass
+- Emergency vehicles stuck at a junction on the way to an accident. After 3 seconds they pass through the cars
+
 ## 1.2.0
 
 - New option "Police on patrol can respond" (off by default): the nearest police car on patrol answers the accident

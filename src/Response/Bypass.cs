@@ -68,7 +68,7 @@ namespace RoadMishaps
             Vector3 start = Vehicles.Buffer[id].GetLastFramePosition();
             Vector3 startOnLane;
             float startOff = ClosestOffset(laneId, start, out startOnLane);
-            if (FlatDistance(start, startOnLane) > MaxStartGap)
+            if (Flat.Distance(start, startOnLane) > MaxStartGap)
             {
                 return null;
             }
@@ -95,6 +95,7 @@ namespace RoadMishaps
             }
             b.Add(LanePosition(laneId, endOff));
 
+            // so vai na contramao se estiver tudo livre
             if (b.points.Count < 3 || !b.IsClear(0, b.points.Count))
             {
                 return null;
@@ -279,11 +280,11 @@ namespace RoadMishaps
             return best;
         }
 
-        private static float FlatDistance(Vector3 a, Vector3 b)
-        {
-            Vector3 d = a - b;
-            d.y = 0f;
-            return d.magnitude;
-        }
+        // private static float FlatDistance(Vector3 a, Vector3 b)
+        // {
+        //     Vector3 d = a - b;
+        //     d.y = 0f;
+        //     return d.magnitude;
+        // }
     }
 }

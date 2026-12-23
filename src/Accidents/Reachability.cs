@@ -71,6 +71,7 @@ namespace RoadMishaps
             }
         }
 
+        // procura de tras pra frente: sai do acidente e volta pelas ruas ate achar um hospital ou bombeiro
         private static bool Reaches(ushort start)
         {
             NetManager nm = Singleton<NetManager>.instance;

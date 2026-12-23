@@ -9,6 +9,7 @@ namespace RoadMishaps
         public const double HeavyRain = 0.6;
 
         private const int Tries = 400;
+        private const int CameraChance = 80;
         private const float PartnerRadius = 40f;
         private static readonly List<ushort> Near = new List<ushort>();
         private static readonly System.Random Rnd = new System.Random();
@@ -26,6 +27,11 @@ namespace RoadMishaps
 
         public static bool TryPick(out ushort vehicle, out byte density)
         {
+            // if (CameraWatch.Focused && Rnd.Next(100) < CameraChance && TryPickNearCamera(out vehicle, out density))
+            // {
+            //     return true;
+            // }
+
             vehicle = 0;
             density = 0;
 
@@ -43,6 +49,33 @@ namespace RoadMishaps
 
                 double dn = d / 255.0;
                 double score = Rnd.NextDouble() * (1.0 + dn * dn * 8.0);
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    vehicle = id;
+                    density = d;
+                }
+            }
+            return vehicle != 0;
+        }
+
+        private static bool TryPickNearCamera(out ushort vehicle, out byte density)
+        {
+            vehicle = 0;
+            density = 0;
+
+            Vehicle[] buf = Vehicles.Buffer;
+            double bestScore = -1;
+            Vehicles.Nearby(CameraWatch.Pos, CameraWatch.Radius, Near);
+            foreach (ushort id in Near)
+            {
+                byte d;
+                if (!IsEligible(buf, id, out d))
+                {
+                    continue;
+                }
+
+                double score = Rnd.NextDouble();
                 if (score > bestScore)
                 {
                     bestScore = score;

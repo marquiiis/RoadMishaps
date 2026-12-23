@@ -34,6 +34,7 @@ namespace RoadMishaps
             }
         }
 
+        // predio de mod pode ter AI propria, ai pega o campo pelo nome
         private static int Reflected(BuildingAI ai, string name)
         {
             System.Type type = ai.GetType();

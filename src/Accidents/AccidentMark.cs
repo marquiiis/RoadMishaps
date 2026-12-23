@@ -8,7 +8,12 @@ namespace RoadMishaps
         public AccidentLevel Level;
         public bool IsTrafficStop;
         public bool StopPulled;
+        public bool StopFleeing;
+        public bool IsWarning;
         public ushort Follow;
+        public ushort Segment;
+        public int Heading;
+        public int OnScene;
         public int Id;
         public Responder[] Incoming;
     }

@@ -4,6 +4,7 @@ namespace RoadMishaps
     {
         public const int MaxSlots = 4;
 
+        // vagas por tipo de rua e por servico: frente, lado e angulo
         private static readonly SceneSlot[][][] Slots =
         {
             new[]

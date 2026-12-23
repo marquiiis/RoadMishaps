@@ -18,6 +18,11 @@ namespace RoadMishaps
         private const float DragThreshold = 4f;
         private const float ArrowSize = 26f;
         private const float ArrowHeight = 7f;
+        private const float PanelWidth = 640f;
+        private const float SideWidth = 150f;
+        private const float SidePad = 8f;
+        private const float SideButtonHeight = 28f;
+        private const float PanelMaxHeight = 680f;
 
         private class IconItem
         {
@@ -25,6 +30,7 @@ namespace RoadMishaps
             public UILabel Label;
             public int MarkId = -1;
             public ushort Follow;
+            public bool IsStop;
         }
 
         private static readonly List<IconItem> IconPool = new List<IconItem>();
@@ -49,7 +55,18 @@ namespace RoadMishaps
             RebuildPanelIfOutdated(view);
             UpdateButton(view);
             UpdateIcons(view);
+            PanelSummary.Update(panel);
             TrafficStationToggle.Update(view);
+        }
+
+        private static Vector3 Anchor(AccidentMark mark)
+        {
+            ushort id = mark.IsTrafficStop || mark.IsWarning ? mark.Follow : (ushort)0;
+            if (id == 0 || !Vehicles.IsAlive(id))
+            {
+                return mark.Pos;
+            }
+            return Vehicles.Pinned[id] ? Vehicles.PinPos[id] : Vehicles.Buffer[id].GetSmoothPosition(id);
         }
 
         private static IconItem NewIcon(UIView view)
@@ -64,11 +81,11 @@ namespace RoadMishaps
             s.zOrder = 0;
             s.eventClick += delegate (UIComponent c, UIMouseEventParameter p)
             {
-                if (item.Follow != 0 && Vehicles.IsAlive(item.Follow))
+                if (item.IsStop && item.Follow != 0 && Vehicles.IsAlive(item.Follow))
                 {
                     Notifier.FocusCamera(Vehicles.Buffer[item.Follow].GetLastFramePosition(), item.Follow);
                 }
-                else
+                if (!item.IsStop)
                 {
                     selectedId = selectedId == item.MarkId ? 0 : item.MarkId;
                 }
@@ -134,10 +151,11 @@ namespace RoadMishaps
                 if (item.MarkId != Marks[i].Id)
                 {
                     item.MarkId = Marks[i].Id;
-                    item.Follow = Marks[i].IsTrafficStop ? Marks[i].Follow : (ushort)0;
+                    item.Follow = Marks[i].Follow;
+                    item.IsStop = Marks[i].IsTrafficStop || Marks[i].IsWarning;
                     item.Sprite.isInteractive = item.MarkId != 0;
                     item.Sprite.tooltip = item.MarkId == 0 ? ""
-                        : Lang.Get(Marks[i].IsTrafficStop ? Txt.WatchStop : Txt.ShowResponders);
+                        : Lang.Get(Marks[i].IsWarning ? Txt.WatchWarning : Marks[i].IsTrafficStop ? Txt.WatchStop : Txt.ShowResponders);
                 }
 
                 Texture2D icon = Icons.For(Marks[i]);
@@ -146,7 +164,7 @@ namespace RoadMishaps
                     item.Sprite.texture = icon;
                 }
 
-                Vector3 world = Marks[i].Pos + Vector3.up * 8f;
+                Vector3 world = Anchor(Marks[i]) + Vector3.up * 8f;
                 float dist = Vector3.Distance(cam.transform.position, world);
                 Vector3 screen = cam.WorldToScreenPoint(world);
                 if (screen.z <= 0f || dist > IconMaxDistance)
@@ -242,6 +260,17 @@ namespace RoadMishaps
                     panel.isVisible = false;
                 }
                 dragging = false;
+                UnifiedButton.Destroy();
+                return;
+            }
+
+            UnifiedButton.Create(pressed => ShowPanel(view, pressed));
+            if (UnifiedButton.Active)
+            {
+                if (button != null)
+                {
+                    button.isVisible = false;
+                }
                 return;
             }
 
@@ -325,28 +354,56 @@ namespace RoadMishaps
             }
         }
 
+        private static void ShowPanel(UIView view, bool visible)
+        {
+            if (panel == null)
+            {
+                BuildPanel(view);
+            }
+
+            panel.isVisible = visible;
+            if (visible)
+            {
+                Mod.SyncControls();
+                panel.BringToFront();
+            }
+        }
+
         private static void BuildPanel(UIView view)
         {
             float screenH = view.fixedHeight > 0f ? view.fixedHeight : 1080f;
-            float panelH = Mathf.Clamp(screenH - 130f, 300f, 900f);
+            float panelH = Mathf.Clamp(screenH - 200f, 300f, PanelMaxHeight);
 
             panel = view.AddUIComponent(typeof(UIPanel)) as UIPanel;
             panel.name = "RoadMishapsPanel";
             panel.backgroundSprite = "MenuPanel2";
-            panel.size = new Vector2(680f, panelH);
+            panel.size = new Vector2(PanelWidth, panelH);
             panel.relativePosition = new Vector3(60f, 110f);
 
             const float pad = 15f;
-            const float footer = 50f;
             const float barW = 14f;
+            float top = PanelSummary.Build(panel);
 
+            UIPanel side = OptionStyle.Box(panel, OptionStyle.Side);
+            side.size = new Vector2(SideWidth, panel.height - top);
+            side.relativePosition = new Vector3(0f, top);
+
+            UIPanel strip = side.AddUIComponent<UIPanel>();
+            strip.size = new Vector2(SideWidth - SidePad * 2f, side.height - SideButtonHeight - SidePad * 3f);
+            strip.relativePosition = new Vector3(SidePad, SidePad);
+
+            UIButton guide = OptionStyle.Button(side, Lang.Get(Txt.Guide), new Vector2(SideWidth - SidePad * 2f, SideButtonHeight));
+            guide.relativePosition = new Vector3(SidePad, side.height - SideButtonHeight - SidePad);
+            guide.eventClick += (c, p) => GuideWindow.Open();
+
+            float left = SideWidth + pad;
             UIScrollablePanel scroll = panel.AddUIComponent<UIScrollablePanel>();
             scroll.name = "RoadMishapsScroll";
-            scroll.relativePosition = new Vector3(pad, pad);
-            scroll.size = new Vector2(panel.width - pad * 2f - barW - 6f, panel.height - pad * 2f - footer);
+            scroll.relativePosition = new Vector3(left, top + pad);
+            scroll.size = new Vector2(panel.width - left - pad - barW - 6f, panel.height - top - pad * 2f);
             scroll.autoLayout = true;
             scroll.autoLayoutDirection = LayoutDirection.Vertical;
-            scroll.autoLayoutPadding = new RectOffset(0, 0, 4, 4);
+            scroll.autoLayoutPadding = new RectOffset(0, 0, 0, 4);
             scroll.clipChildren = true;
             scroll.scrollWheelDirection = UIOrientation.Vertical;
             scroll.builtinKeyNavigation = true;
@@ -356,7 +413,7 @@ namespace RoadMishaps
             bar.orientation = UIOrientation.Vertical;
             bar.width = barW;
             bar.height = scroll.height;
-            bar.relativePosition = new Vector3(panel.width - pad - barW, pad);
+            bar.relativePosition = new Vector3(panel.width - pad - barW, top + pad);
             bar.incrementAmount = 50f;
             bar.minValue = 0f;
 
@@ -374,24 +431,13 @@ namespace RoadMishaps
 
             scroll.verticalScrollbar = bar;
 
-            UIHelper helper = new UIHelper(scroll);
-            Mod.BuildSettings(helper);
-
-            UIButton close = panel.AddUIComponent<UIButton>();
-            close.text = Lang.Get(Txt.Close);
-            close.size = new Vector2(140f, 32f);
-            close.textScale = 1f;
-            close.textHorizontalAlignment = UIHorizontalAlignment.Center;
-            close.textVerticalAlignment = UIVerticalAlignment.Middle;
-            close.normalBgSprite = "ButtonMenu";
-            close.hoveredBgSprite = "ButtonMenuHovered";
-            close.pressedBgSprite = "ButtonMenuPressed";
-            close.relativePosition = new Vector3((panel.width - close.width) * 0.5f, panel.height - footer + 6f);
-            close.eventClick += delegate (UIComponent c, UIMouseEventParameter p)
-            {
-                panel.isVisible = false;
-                p.Use();
-            };
+            OptionTabs tabs = OptionTabs.CreateSide(strip, scroll, scroll.width - 4f);
+            UIPanel home = tabs.AddTab(Lang.Get(Txt.TabDashboard));
+            PanelSummary.AddStats(home, tabs.CardWidth);
+            OccurrenceList.Build(home, tabs.CardWidth);
+            UIButton test = OptionStyle.Button(home, Lang.Get(Txt.ForceAccident), new Vector2(tabs.CardWidth, SideButtonHeight));
+            test.eventClick += (c, p) => AccidentThreading.ForceNow = true;
+            Mod.Fill(tabs);
         }
 
         public static void ResetPanel()
@@ -427,6 +473,8 @@ namespace RoadMishaps
 
         public static void Destroy()
         {
+            GuideWindow.Close();
+            UnifiedButton.Destroy();
             TrafficStationToggle.Destroy();
             foreach (IconItem item in IconPool)
             {

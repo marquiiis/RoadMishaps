@@ -59,6 +59,7 @@ namespace RoadMishaps
             Vector3 closest;
             float offset;
             lanes[lane].GetClosestPosition(frame.m_position, out closest, out offset);
+            // nas pontas da rua o carro vira por causa do cruzamento, nao conta
             if (offset < MinLaneOffset || offset > MaxLaneOffset)
             {
                 return;

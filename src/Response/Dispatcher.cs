@@ -7,6 +7,8 @@ namespace RoadMishaps
     public static class Dispatcher
     {
         private const int ExtraVehicleCost = 10000;
+        // sempre sobra uma viatura na delegacia pra acidente
+        private const int PatrolReserve = 1;
         private const Building.Flags Unusable = Building.Flags.Deleted | Building.Flags.Abandoned |
                                                 Building.Flags.BurnedDown | Building.Flags.Collapsed |
                                                 Building.Flags.Demolishing;
@@ -62,6 +64,50 @@ namespace RoadMishaps
                 own++;
             }
             return own;
+        }
+
+        public static ushort TrafficPatrolStation()
+        {
+            BuildingManager bm = Singleton<BuildingManager>.instance;
+            Building[] bs = bm.m_buildings.m_buffer;
+            FastList<ushort> list = bm.GetServiceBuildings(ItemClass.Service.PoliceDepartment);
+            ushort best = 0;
+            int bestFree = PatrolReserve;
+            for (int n = 0; n < list.m_size; n++)
+            {
+                ushort i = list.m_buffer[n];
+                if (i == 0 || !TrafficStations.Contains(i) || !IsWorking(bs[i]))
+                {
+                    continue;
+                }
+                int free = StationCapacity.Of(bs[i].Info, ServiceKind.Police) - CountOwnVehicles(bs[i], ServiceKind.Police);
+                if (free > bestFree && PickVehicleInfo(i, bs[i].Info, ServiceKind.Police) != null)
+                {
+                    best = i;
+                    bestFree = free;
+                }
+            }
+            return best;
+        }
+
+        public static ushort StartPatrol(ushort station, Vector3 target)
+        {
+            Building[] bs = Singleton<BuildingManager>.instance.m_buildings.m_buffer;
+            VehicleInfo info = PickVehicleInfo(station, bs[station].Info, ServiceKind.Police);
+            ushort veh;
+            SimulationManager sim = Singleton<SimulationManager>.instance;
+            if (info == null || !Singleton<VehicleManager>.instance.CreateVehicle(out veh, ref sim.m_randomizer, info,
+                    bs[station].m_position, TransferManager.TransferReason.Crime, true, false))
+            {
+                return 0;
+            }
+
+            Vehicle[] vs = Vehicles.Buffer;
+            info.m_vehicleAI.SetSource(veh, ref vs[veh], station);
+            Vehicles.RespondPos[veh] = target;
+            Vehicles.Patrolling[veh] = true;
+            Vehicles.Retarget(veh, station);
+            return veh;
         }
 
         private static int CountOwnVehicles(Building b, ServiceKind kind)
@@ -162,6 +208,7 @@ namespace RoadMishaps
             return best;
         }
 
+        // so pro log: por que ninguem foi
         private static string Diagnose(ServiceKind kind)
         {
             BuildingManager bm = Singleton<BuildingManager>.instance;
@@ -240,6 +287,7 @@ namespace RoadMishaps
                 return 0;
             }
 
+            Vehicles.Patrolling[veh] = false;
             ushort source = Vehicles.Buffer[veh].m_sourceBuilding;
             Vehicles.RespondPos[veh] = pos;
             Vehicles.Responding[veh] = true;
@@ -261,6 +309,7 @@ namespace RoadMishaps
             }
 
             bool extra = false;
+            // todas ocupadas: paga e manda uma a mais
             if (station == 0 && Settings.PaidExtraVehicle.value && Economy.CanPay(ExtraVehicleCost))
             {
                 station = FindStation(pos, kind, false);

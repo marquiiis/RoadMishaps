@@ -223,16 +223,18 @@ namespace RoadMishaps
             return false;
         }
 
-        public static bool IsCurbLane(ushort segment, byte lane, Vector3 pos, Vector3 curbDir)
+        public static byte CurbLaneOf(ushort segment, byte lane, Vector3 pos, Vector3 curbDir)
         {
             NetManager nm = Singleton<NetManager>.instance;
             NetInfo net = nm.m_segments.m_buffer[segment].Info;
             if (segment == 0 || net == null || net.m_lanes == null || lane >= net.m_lanes.Length)
             {
-                return false;
+                return lane;
             }
 
             NetInfo.Lane cur = net.m_lanes[lane];
+            byte best = lane;
+            float bestSide = 0f;
             uint laneId = nm.m_segments.m_buffer[segment].m_lanes;
             for (int i = 0; i < net.m_lanes.Length && laneId != 0; i++)
             {
@@ -243,14 +245,23 @@ namespace RoadMishaps
                     Vector3 closest;
                     float offset;
                     nm.m_lanes.m_buffer[laneId].GetClosestPosition(pos, out closest, out offset);
-                    if (Vector3.Dot(closest - pos, curbDir) > NextLaneMeters)
+                    float side = Vector3.Dot(closest - pos, curbDir);
+                    if (side > bestSide + NextLaneMeters)
                     {
-                        return false;
+                        best = (byte)i;
+                        bestSide = side;
                     }
                 }
                 laneId = nm.m_lanes.m_buffer[laneId].m_nextLane;
             }
-            return true;
+            return best;
+        }
+
+        public static float CurbRoomFrom(ushort segment, byte lane, Vector3 pos, Vector3 curbDir)
+        {
+            NetInfo net = Singleton<NetManager>.instance.m_segments.m_buffer[segment].Info;
+            byte curb = CurbLaneOf(segment, lane, pos, curbDir);
+            return CurbRoom(segment, curb) + Mathf.Abs(net.m_lanes[curb].m_position - net.m_lanes[lane].m_position);
         }
 
         public static float CurbRoom(ushort segment, byte lane)

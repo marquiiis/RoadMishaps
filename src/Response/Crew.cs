@@ -30,8 +30,8 @@ namespace RoadMishaps
         private const float ReachRadius = 2.2f;
         private const float WreckSide = 2.6f;
         private const float RoadEdge = 1.5f;
+        // se travar no caminho, desiste e vai pro proximo passo
         private const double LegTimeout = 40.0;
-        private const double InspectSeconds = 2.0;
         private const Citizen.AgePhase CrewAge = (Citizen.AgePhase)6;
         private const VehicleInfo.DoorType ExitDoor = (VehicleInfo.DoorType)2;
 
@@ -55,7 +55,8 @@ namespace RoadMishaps
             int created = 0;
             for (int i = 0; i < count; i++)
             {
-                if (Spawn(acc, vehicle, kind, 0))
+                // so o primeiro paramedico leva a maca
+                if (Spawn(acc, vehicle, kind, 0, kind == ServiceKind.Ambulance && i == 0))
                 {
                     created++;
                 }
@@ -65,7 +66,7 @@ namespace RoadMishaps
 
         public static bool Inspect(ushort police, ushort stopped)
         {
-            return Spawn(null, police, ServiceKind.Police, stopped);
+            return Spawn(null, police, ServiceKind.Police, stopped, false);
         }
 
         public static bool IsInspecting(ushort police)
@@ -182,7 +183,22 @@ namespace RoadMishaps
             }
         }
 
-        private static bool Spawn(Accident acc, ushort vehicle, ServiceKind kind, ushort stopped)
+        private static CitizenInfo StretcherInfo()
+        {
+            uint count = (uint)PrefabCollection<CitizenInfo>.LoadedCount();
+            for (uint i = 0; i < count; i++)
+            {
+                CitizenInfo info = PrefabCollection<CitizenInfo>.GetLoaded(i);
+                ParamedicAI ai = info != null ? info.m_citizenAI as ParamedicAI : null;
+                if (ai != null && ai.m_hasStretcher)
+                {
+                    return info;
+                }
+            }
+            return null;
+        }
+
+        private static bool Spawn(Accident acc, ushort vehicle, ServiceKind kind, ushort stopped, bool stretcher)
         {
             CitizenManager cm = Singleton<CitizenManager>.instance;
             SimulationManager sim = Singleton<SimulationManager>.instance;
@@ -190,8 +206,9 @@ namespace RoadMishaps
             VehicleInfo vinfo = vs[vehicle].Info;
 
             Citizen.Gender gender = (Citizen.Gender)(kind == ServiceKind.Ambulance ? 1 : 0);
-            CitizenInfo info = cm.GetGroupCitizenInfo(ref sim.m_randomizer, vinfo.m_class.m_service, gender,
-                Citizen.SubCulture.Generic, CrewAge);
+            CitizenInfo info = (stretcher ? StretcherInfo() : null) ??
+                               cm.GetGroupCitizenInfo(ref sim.m_randomizer, vinfo.m_class.m_service, gender,
+                                   Citizen.SubCulture.Generic, CrewAge);
             if (info == null)
             {
                 return false;
@@ -267,6 +284,7 @@ namespace RoadMishaps
                 case ServiceKind.Ambulance:
                     {
                         int step = m.Leg % 3;
+                        // volta na ambulancia e depois vai de novo nos carros
                         if (step == 2)
                         {
                             m.Wait = 4.0;
@@ -297,13 +315,19 @@ namespace RoadMishaps
             {
                 m.Leaving = true;
                 m.Wait = 0;
-                SetTarget(m, m.Door, Vehicles.Buffer[m.Vehicle].GetLastFramePosition());
+                SetTarget(m, KeepOnRoad(m.Door, StopSegment(m)), Vehicles.Buffer[m.Vehicle].GetLastFramePosition());
                 return;
             }
 
             m.Visited = true;
-            m.Wait = InspectSeconds;
-            SetTarget(m, BesideWreck(m.Stopped, m.Door), Vehicles.PinPos[m.Stopped]);
+            m.Wait = Settings.PoliceStopWaitSeconds.value;
+            SetTarget(m, KeepOnRoad(BesideWreck(m.Stopped, m.Door), StopSegment(m)), Vehicles.PinPos[m.Stopped]);
+        }
+
+        private static ushort StopSegment(Member m)
+        {
+            PathUnit.Position pos;
+            return Vehicles.TryGetPathPosition(m.Stopped, out pos) ? pos.m_segment : (ushort)0;
         }
 
         private static Vector3 BesideWreck(ushort wreck, Vector3 from)
